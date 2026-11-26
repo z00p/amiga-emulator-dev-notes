@@ -362,6 +362,58 @@ AmiMSX 4.7 can play the PSG in software and mix it with the FM synthesis into on
 
 **Look up.** Commits f915fb2 (the mix), bbeb7ce (the latch); `tools/psg_synth.py`, `tools/psx_check.py`; option `mix` in key scripts.
 
+## Drums made by switching a chip mode (AmiMSX, AmiMasterGear)
+
+Many games build their drums and bass from a mode of the sound chip rather than from its normal tones: the MSX-Music chip's rhythm mode, the Sega chip's periodic noise. The game switches the mode on and off, sometimes several times a second. An emulator can get each mode right on its own and still get the switch wrong, and then exactly one sound in the tune comes out as a harsh, pitched smear or screech while everything else sounds fine. This has happened twice. Both times the first suspects were the wavetables, the mixer or the volume. Neither was the cause.
+
+When a tester reports one rough synth or drum sound and the rest is clean:
+
+1. Log the game's sound register writes in the reference emulator and look for mode bits that change during the passage (rhythm mode, noise feedback type), and how often.
+2. Follow what the emulator does on each change, not only in the steady state: which channels change owner, which sample or table Paula is given, and what Paula is still playing at that moment.
+3. Build named A/B test programs that change only the switch handling, so the tester can answer by ear.
+
+### A rhythm-mode flag that was ignored: channels played as instruments
+
+**Problem.** A tester on the A1200 PiStorm: Illusion City's music had a harsh distortion in one part, AmiMSX 5.3, FM sound on.
+
+**Before** (`AmiMSX_FM_v4.asm`, 5.3): register 0Eh was ignored. With its bit 5 set, channels 7-9 belong to the five drums, but the FM engine went on playing them as melodic instruments from their frequency and instrument registers.
+
+**After** (commit 71b8f3e, then 095c531): channels 7-9 are silent as instruments while rhythm mode is on, and the five drums (bass drum, snare, tom, cymbal, hi-hat) are synthesised from them as on the chip.
+
+**Why.** The game makes its drum hits by sliding channel 7's pitch in rhythm mode, where the chip turns that into a drum. Played as an instrument, the same slide was a 6 kHz to 2.6 kHz sweep every 1.1 s: the screech the tester heard. The first suspects (aliasing in the wavetables, the mix limiter) were real but smaller faults, and fixing them did not remove it.
+
+**Evidence.** The tester's video passage was matched in a WinUAE recording of 5.3 (the same sweep, the same pattern, in the FM output); the reference emulator has no sweep, and with the fix it is gone. Drums against the reference: each within about 2 dB, envelope correlation 0.97-0.999. On the A1200 the tester called the drums excellent and most of the distortion gone.
+
+**Look up.** AmiMSX commits 71b8f3e, 095c531; `tools/fm_synth.py` (the model).
+
+### A noise sample swap that Paula did not take in time
+
+**Problem.** A tester on the A1200 PiStorm, AmiMasterGear 1.2, Paula sound: Jumping Jack'son's bass synth sounded rough, much worse than every WinUAE recording of the same build.
+
+**Before** (`src/Amg10.asm`, `AmgPsgPlay`, 1.2): white and periodic noise are two Paula samples, so a mode change stops the channel, waits the old period plus two lines (40 lines at most), points it at the other sample and starts it again. The new period was written before the stop:
+
+	MOVE.W	D1,$D6(A6)		; the new period (the bass: 1400-3400)
+	...
+	MOVE.W	#$0008,$96(A6)		; AUD3 off
+	...				; wait the old period / 227 + 2 lines, at most 40
+	MOVE.W	#$8008,$96(A6)		; AUD3 on
+
+**After** (switch `AMG_NOISESTOP`):
+
+	MOVE.W	#124,$D6(A6)		; the byte after this one: fastest
+	MOVE.W	#$0008,$96(A6)		; AUD3 off
+	...				; wait the old period / 227 + 2 lines, no cap
+	MOVE.W	D1,$D6(A6)		; the new period
+	MOVE.W	#$8008,$96(A6)		; AUD3 on: the new sample from its start
+
+*Source: AmiMasterGear 1.2, src/Amg10.asm (freeware by Juan Antonio Gómez Gálvez and z00p; used with permission).*
+
+**Why.** A real Paula does not stop a channel the moment its DMA bit is cleared. It finishes the current word, and the second byte of that word plays at the period the register holds when that byte starts (state 3 in the Hardware Reference Manual's audio state diagram). With the slow bass period already written, the stop took far longer than the wait, DMA came back on before Paula had stopped, and Paula never reloaded: the old white-noise sample (16,384 steps) played on at the bass pitch. WinUAE stops the channel at once, so no recording on the PC could show it. The fix plays that last byte at Paula's fastest period and writes the real period only just before the restart. The 40-line cap went too, since any wait shorter than the old period lets the old sample run on the same way.
+
+**Evidence.** A model of Paula's stop, fed the game's writes, put the old sample at the bass pitch on 29-41% of the switches with the 1.2 code, none with the fix. On the A1200 the tester played five named builds ("1.2", "Noise off", "Noise at 1.1 level", "Tone 2 beside noise", "Noise restart fix") and the restart fix cured it.
+
+**Look up.** AmiMasterGear switch `AMG_NOISESTOP` (branch `sound-ab`); `tools/sndab_paula.py` (the stop model), `tools/rec_linein.py` (recording the A1200's line-out on the PC).
+
 ## HDMI sound through AHI, and one tone for both outputs (Arnold)
 
 *Arnold.* On the PiStorm, Emu68 has an AHI driver that plays sound over the Pi's HDMI output. Arnold 1.6 added it as a second sound path on the RTG screen, next to Paula. Arnold uses the driver only through AHI, as any program would, so its own code needs no driver-specific part beyond a mode ID.

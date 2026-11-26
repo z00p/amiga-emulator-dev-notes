@@ -136,6 +136,8 @@ One line per pitfall, with the lesson that explains it. Read the lesson before a
 - Skip waiting loops by whole passes only while nothing but the CPU can change memory inside a line, and only outside pages that can hold I/O. ([Do not interpret a loop that can only wait](10-performance-emu68.md#do-not-interpret-a-loop-that-can-only-wait))
 - Measure a speed-up on the machine it is for: +75% on a 68030 config changed nothing on the PiStorm's AGA path. ([The same work changed nothing on the PiStorm](10-performance-emu68.md#the-same-work-changed-nothing-on-the-pistorm))
 - Switch a sound path (voice layout, software mix) only at power on or reset, never on Continue: live channel state is stranded on the old path. ([A sound path switched mid-game left a channel on the old path](04-sound.md#a-sound-path-switched-mid-game-left-a-channel-on-the-old-path))
+- One rough synth or drum sound in an otherwise clean tune: suspect a chip mode switch (rhythm mode, white/periodic noise) before tables, mix or volume. Log the mode bits in the reference and follow what happens at each change. ([Drums made by switching a chip mode](04-sound.md#drums-made-by-switching-a-chip-mode-amimsx-amimastergear))
+- Paula stops a channel only after the current word, and its last byte plays at the period written then: set a fast period before clearing the DMA bit, wait longer than the old period, write the new period just before the restart. WinUAE stops at once and hides this. ([A noise sample swap that Paula did not take in time](04-sound.md#a-noise-sample-swap-that-paula-did-not-take-in-time))
 
 ## RTG output
 
