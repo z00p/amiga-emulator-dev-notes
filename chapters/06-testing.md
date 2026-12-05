@@ -940,6 +940,34 @@ After the turbo R games were checked on the A1200, six things in photos and capt
 
 **Look up.** AmiMSX turbo R notes, 4 Dec 2026.
 
+### A jitter that is the game, made worse by a 60 Hz output (Arnold)
+
+**Problem.** Puzzle Bobble (CPC Plus) on the A1200 PiStorm, RTG: the launcher's wheel and arrow jittered left and right while the player aimed.
+
+**Before.** It looked like a core fault, perhaps hardware sprites latched mid-frame.
+
+**After.** No change to Arnold. The same key script was run in Arnold's headless host and in CPCEC, logging a bitmap and the RAM every frame. The two compared frame for frame.
+
+**Why.** The game draws the launcher in software into the screen the beam is showing, with no double buffer. On the frame after every dial step the beam catches it erased, so the arrow is missing for one frame. The game's loop is not locked to the frame, so the steps come 3 or 4 frames apart. Several arrow pictures share one dial value and are kinked, so stepping through them looks like a wobble. The game uses no ASIC sprites at all. On top of that, the A1200's HDMI was running at 60 Hz, so one 50 Hz frame in five was shown twice, which made the uneven rhythm judder.
+
+**Evidence.** Dial bytes identical in both emulators, offset by one frame (each counts frames from a different start). The change masks of the launcher area were identical for 100 frames, then differed only by a one-frame drift in the loop phase. Blank-arrow frames: 159 of 640 in Arnold, 156 in CPCEC, each exactly one frame long. A pitfall on the way: CPCEC's full-speed switch (`-R`) skips video frames, so its bitmaps repeat five times and fake a five-frame blank. Run it at real speed (`-r0`), as with openMSX above.
+
+**Look up.** Arnold notes `Docs/agent_notes/pbjitter.md` (1 Dec 2026).
+
+### Under warp speed, compare at frame counts, not at seconds (AmiGameBoy)
+
+**Problem.** Arcade Classic No. 1 (Super Game Boy) showed a black screen in AmiGameBoy 2.5 on RTG. A bisect in the WinUAE rig blamed two 2.5 features: the big menu and scanlines.
+
+**Before.** The rig ran WinUAE at warp speed and took one grab at a fixed time, 20 to 22 seconds after start.
+
+**After.** Grabs at several frame counts, from the emulator's own frame counter, compared build against build.
+
+**Why.** At warp speed, wall-clock time says little about how far the guest has got. Start-up time changes from build to build, so a grab at 20 seconds landed before the intro in one build and after it in another. The "regression" was the timing. 2.4 showed the same black screen; the real cause was the transfer read above (chapter 02).
+
+**Evidence.** The bisect pointed at two features that had nothing to do with the fault. Paired runs of 2.5 with and without the fix, with Super Game Boy snapshots every 100 frames up to 2,400, were identical on 8 other SGB carts. Arcade Classic differed only from frame 1500, its title.
+
+**Look up.** AmiGameBoy `docs/sgb-log.md` (26 Nov 2026).
+
 ## Leave the rig as you found it
 
 *Arnold.* The WinUAE regression rewrites a batch file in the shared run folder, and a session that forgets to restore it leaves the next run testing the wrong titles. After each run, restore the file from git and check the boot script against a known checksum. The checks are two commands and take a second. Run them after every regression or smoke run, and before you hand WinUAE to another session.

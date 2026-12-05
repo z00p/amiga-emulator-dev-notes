@@ -818,3 +818,19 @@ AmiMasterGear's AGA program draws a frame in one go: background, sprites and cop
 ### Two renderers check each other
 
 When one program has an RTG renderer that works line by line and an AGA renderer that works a frame at once, each is a reference for the other, with no PC emulator needed. In Back to the Future III (Master System), the RTG program splits the horse's back legs where the white track meets the sand. The AGA program draws them whole, which points to RTG's handling of a mid-picture scroll change. The title screen goes the other way: garbled beside BACK on AGA, right on RTG. Both are still open. The lesson so far: when a fault shows on only one display, photograph the same moment on the other before opening a reference emulator. It tells you which renderer to read, and it costs the tester one restart.
+
+## A transfer read at the frame's end must use the registers its lines were shown with (AmiGameBoy)
+
+### Super Game Boy palettes read through the wrong tile area
+
+**Problem.** Arcade Classic No. 1 (Super Game Boy), AmiGameBoy 2.4 and 2.5: a black screen from the title on, with the game still running.
+
+**Before.** A Super Game Boy VRAM transfer (PAL_TRN and its siblings) was read once, at line 144, using LCDC, the scroll registers and BGP as they were at that moment.
+
+**After** (switch `HY_FIX251`, commit d1ace74): while a transfer waits, the line handler keeps LCDC, SCX, SCY and BGP as each of the transfer's 13 tile rows starts being shown. The read at the end of the frame takes each row with its own registers. Rows not shown since the command still use the values at line 144.
+
+**Why.** The real Super Game Boy takes the transfer from the picture as it is sent out line by line. Arcade Classic sends its transfers twice. The second time, an LYC interrupt at line 72 switches LCDC bit 4 off, so by line 144 the tile data base is $8800 instead of $8000. Read from $8800, the palette block was almost all zero, and the palettes the game then chose were black. It's the same mistake as Gunstar Heroes above: a frame-end reader that takes mid-frame state from the frame's end.
+
+**Evidence.** After the fix, the second PAL_TRN reads the same 4 KB as the first, and the title appears with its border. Paired runs with and without the fix, with snapshots every 100 frames to 2,400, were identical on 8 other SGB carts (the SGB test cart, Pokemon Red and Yellow, Link's Awakening DX and others).
+
+**Look up.** Switch `HY_FIX251`; `sgb_hline`, `sgb_vrreg` in `src/hybrid/sgb.s`; notes `docs/sgb-log.md`.

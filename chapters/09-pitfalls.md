@@ -129,6 +129,8 @@ One line per pitfall, with the lesson that explains it. Read the lesson before a
 - WinUAE's cycle-exact runs land on one of two levels about 2% apart: set thresholds from repeats (+2.5% warn, +4% fail) and re-run before calling a regression. ([WinUAE lands on one of two speeds](06-testing.md#winuae-lands-on-one-of-two-speeds-set-the-thresholds-from-repeats))
 - Before calling a picture fault a bug, run the same moment in the reference emulator: shakes, rotations, random content and the game's own timing races all look like emulator faults. ([Before calling it a bug, check what the game does](06-testing.md#before-calling-it-a-bug-check-what-the-game-does-amimsx-turbo-r))
 - Hunt a rare frame with the reference emulator at real speed; unthrottled, it skips frames even with frame skipping at 0. ([Hunt a rare frame with the reference emulator running in real time](06-testing.md#hunt-a-rare-frame-with-the-reference-emulator-running-in-real-time))
+- Under warp speed, compare grabs at frame counts, never at one wall-clock time: start-up time shifts between builds. ([Under warp speed](06-testing.md#under-warp-speed-compare-at-frame-counts-not-at-seconds-amigameboy))
+- A reference emulator at full speed may skip drawing frames (CPCEC `-R`, openMSX unthrottled): capture at real speed. ([A jitter that is the game](06-testing.md#a-jitter-that-is-the-game-made-worse-by-a-60-hz-output-arnold))
 
 ## Sound and performance
 
@@ -163,6 +165,8 @@ One line per pitfall, with the lesson that explains it. Read the lesson before a
 - Keep the menu, file requesters and error requesters on the RTG screen, and open the next screen before closing the old one, or the display leaves RTG at every Help. ([Open the next screen before closing the old one](12-rtg.md#open-the-next-screen-before-closing-the-old-one))
 - A takeover emulator can use RTG too: read the framebuffer once, unlock before play, and make no OS or Picasso96 calls in play. Do not hold the lock across OS calls. ([A takeover emulator on RTG (AmiPCEngine)](12-rtg.md#a-takeover-emulator-on-rtg-amipcengine))
 - A renderer that composes at frame end sees only the last value of each register: log every register a game changes between lines, with its line. ([The frame-end value of a register is not the frame](12-rtg.md#the-frame-end-value-of-a-register-is-not-the-frame))
+- On a screen opened without shared pens (no SA_SharePens), ObtainBestPen can only find a colour that is already there, often black. Set a spare pen of your own instead (Arnold's big menu: pen 16).
+- A data transfer read at frame end (Super Game Boy PAL_TRN and the like) must use the registers each of its lines was shown with. ([A transfer read at the frame's end](02-display-on-aga.md#a-transfer-read-at-the-frames-end-must-use-the-registers-its-lines-were-shown-with-amigameboy))
 - Measure the room left before tuning RTG: a PiStorm A1200 was busy 13 to 28% of all lines. ([Measure before tuning: RTG is busy 13 to 28% of the frame on a PiStorm](12-rtg.md#measure-before-tuning-rtg-is-busy-13-to-28-of-the-frame-on-a-pistorm))
 
 - Pace on the clock the sound runs on. With Paula that is the chipset; with HDMI sound, time the frames to the HDMI blank: unlocked, the 0.14% beat lost 14 to 42 frames in 45 s. ([With HDMI sound, time the frames to the HDMI refresh](12-rtg.md#with-hdmi-sound-time-the-frames-to-the-hdmi-refresh))
