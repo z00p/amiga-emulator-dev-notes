@@ -24,6 +24,7 @@ One line per pitfall, with the lesson that explains it. Read the lesson before a
 - BPLCON2 can put the sprites behind the playfield for a whole frame when all visible sprites agree. A mixed frame stays in front. ([Sprites behind the BG for a whole frame by BPLCON2, and why a mixed frame cannot use it](02-display-on-aga.md#sprites-behind-the-bg-for-a-whole-frame-by-bplcon2-and-why-a-mixed-frame-cannot-use-it))
 - Mask a guest's index (tile, sprite, page number) to the guest's memory size before it indexes any host table. An index past the end reads memory nobody clears. ([A tile number past the end of the guest's memory read a flag nobody clears](02-display-on-aga.md#a-tile-number-past-the-end-of-the-guests-memory-read-a-flag-nobody-clears))
 - In a renderer that caches by dirty flags, do not flag a write that leaves the value unchanged; games rewrite whole banks every frame. ([A write that changes nothing should not ask for a redraw](02-display-on-aga.md#a-write-that-changes-nothing-should-not-ask-for-a-redraw))
+- On the V9958 a YJK line (R#25 bit 3) shows 4 dots right of other modes at the same R#18. Add it wherever the R#18 shift is used: scroll, fetch window, sprites, RTG. ([A YJK picture sits 4 dots right of the other modes](02-display-on-aga.md#a-yjk-picture-sits-4-dots-right-of-the-other-modes))
 
 ## CPU core
 
@@ -56,6 +57,8 @@ One line per pitfall, with the lesson that explains it. Read the lesson before a
 - An instruction that changes the clock speed is not a NOP: a boot delay loop that runs too fast can look like a graphics fault. ([CSL is not a NOP: a delay loop ran four times too fast](03-cpu-cores.md#csl-is-not-a-nop-a-delay-loop-ran-four-times-too-fast))
 - Masking an address wraps it; the real chip may lose the write. Ask which before you mask. ([Writes past the end of VRAM are lost, not wrapped](03-cpu-cores.md#writes-past-the-end-of-vram-are-lost-not-wrapped))
 - Run block instructions (`LDIR`, `OTIR` and the rest) a step at a time when a line ends mid-run, or a line interrupt waits for the whole copy. ([A long LDIR must let a line interrupt in between its steps](03-cpu-cores.md#a-long-ldir-must-let-a-line-interrupt-in-between-its-steps))
+- A V9938/V9958 line interrupt with IE1 on stays pending until S#1 is read, however long the game keeps interrupts off. Don't let it expire. ([A line interrupt stays pending until the game reads S#1](03-cpu-cores.md#a-line-interrupt-stays-pending-until-the-game-reads-s1))
+- On the turbo R the R800 is held on VDP ports 98h to 9Bh until 62 ticks of 7.16 MHz have passed since its last VDP access; the Z80 is not. ([The R800 waits for the VDP; the Z80 does not](03-cpu-cores.md#the-r800-waits-for-the-vdp-the-z80-does-not))
 
 ## Input
 
@@ -120,6 +123,8 @@ One line per pitfall, with the lesson that explains it. Read the lesson before a
 - After any change to what a save state holds, run resume, round trip, "saving is invisible", refusals and fuzz checks, and load states across releases in both directions. ([Five checks, run headless on every change to the machine state](06-testing.md#five-checks-run-headless-on-every-change-to-the-machine-state))
 - Keep a measured baseline per release (same scenes, same rigs, play windows only) and gate the next one against it; a feature that wakes the OS in play is judged on new late frames. ([A speed baseline per release, and a gate against it (AmiPCEngine)](06-testing.md#a-speed-baseline-per-release-and-a-gate-against-it-amipcengine))
 - WinUAE's cycle-exact runs land on one of two levels about 2% apart: set thresholds from repeats (+2.5% warn, +4% fail) and re-run before calling a regression. ([WinUAE lands on one of two speeds](06-testing.md#winuae-lands-on-one-of-two-speeds-set-the-thresholds-from-repeats))
+- Before calling a picture fault a bug, run the same moment in the reference emulator: shakes, rotations, random content and the game's own timing races all look like emulator faults. ([Before calling it a bug, check what the game does](06-testing.md#before-calling-it-a-bug-check-what-the-game-does-amimsx-turbo-r))
+- Hunt a rare frame with the reference emulator at real speed; unthrottled, it skips frames even with frame skipping at 0. ([Hunt a rare frame with the reference emulator running in real time](06-testing.md#hunt-a-rare-frame-with-the-reference-emulator-running-in-real-time))
 
 ## Sound and performance
 

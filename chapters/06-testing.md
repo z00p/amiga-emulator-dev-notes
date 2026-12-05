@@ -909,6 +909,37 @@ Two more checks cover versions and hosts. A state from the previous release must
 
 **Look up.** `tools/savestate/check.sh`, `mutate.py`; `tools/lag18/ss_check.sh`, `ss_compat.sh`, `uae_test.py`; notes `Docs/agent_notes/lag18.md`, "Save states".
 
+## Before calling it a bug, check what the game does (AmiMSX turbo R)
+
+After the turbo R games were checked on the A1200, six things in photos and captures looked like emulator faults. One was real (Criterion's band was 4 dots out: see chapter 02). The others were the games themselves. Each was settled the same way: run the same moment in the reference emulator and compare, before touching the emulator.
+
+| Looked like | What the game does | How it was settled |
+|---|---|---|
+| PapaZero R: the HUD starts a few lines low in some frames | Its main loop runs with interrupts off for 22 to 24 lines. That stretch drifts against the frame, and when it covers the HUD split the split runs at the EI | openMSX in real time showed late frames too: 14 of about 1,490 split frames in 60 s, up to 36 lines late |
+| PapaZero R: the HUD drawn twice | When the player is hit the game shakes the screen: R#18 = 06 at the VBlank for the view, and 0D and 03 in turn at the split for the HUD | Register log; gameplay frames pixel-identical before and after the YJK change |
+| F-Nano 2: the course card before a race is black | The course is chosen at random, and the warp sequence has black frames | openMSX shots at the same times |
+| Criterion: the planet band slides sideways | The game rotates the planet: R#26/R#27 move it one dot every 8 frames, a full turn in about 34 s | openMSX register log (the jump back every 32 dots was ours, and was fixed) |
+| MSX Legends: the mouse in port B drifts | Every 65 frames the game rescans both ports with interrupts on between write and read. Its own frame interrupt can land inside the scan and point it at the wrong port | Logs of the game's port reads; the result hangs on about 68 Z80 cycles, finer than an emulator that takes interrupts at line ends can match |
+
+### Hunt a rare frame with the reference emulator running in real time
+
+**Problem.** PapaZero R's late HUD showed in photos from the A1200 but never in openMSX screenshots, which made it look like an emulator bug.
+
+**Before.** openMSX ran unthrottled from a script (as fast as the PC allows), taking a screenshot every frame, with frame skipping set to 0.
+
+**After.** The same script with throttling on, so openMSX runs at the machine's real speed:
+
+    set throttle on
+    set maxframeskip 0
+
+*Source: our own openMSX test script (Tcl).*
+
+**Why.** Unthrottled, openMSX still skips drawing some frames, so a screenshot per frame is not a picture of every frame. An event in about one frame in a hundred can then fail to show up at all. At real speed every frame is drawn.
+
+**Evidence.** Unthrottled runs: no late frame in any capture. Real time: 14 late frames of about 1,490 in 60 s, up to 36 lines late. The A1200 rate was much the same, so the verdict was "not a bug".
+
+**Look up.** AmiMSX turbo R notes, 4 Dec 2026.
+
 ## Leave the rig as you found it
 
 *Arnold.* The WinUAE regression rewrites a batch file in the shared run folder, and a session that forgets to restore it leaves the next run testing the wrong titles. After each run, restore the file from git and check the boot script against a known checksum. The checks are two commands and take a second. Run them after every regression or smoke run, and before you hand WinUAE to another session.
