@@ -913,6 +913,70 @@ Two more checks cover versions and hosts. A state from the previous release must
 
 *Arnold.* The WinUAE regression rewrites a batch file in the shared run folder, and a session that forgets to restore it leaves the next run testing the wrong titles. After each run, restore the file from git and check the boot script against a known checksum. The checks are two commands and take a second. Run them after every regression or smoke run, and before you hand WinUAE to another session.
 
+## A speed baseline per release, and a gate against it (AmiPCEngine)
+
+"It feels faster" and one game's frame counter do not tell you what a release changed. A fixed set of measured runs
+per release does, and it turns "is this slower?" into a table.
+
+### One set of scenes, three rigs, one CSV per release
+
+**What we do.**
+- **Scenes.** A list of game moments: the game, a start frame and a length, per scene. A busy moment is chosen on
+  purpose (the most sprites, a CD game's music playing). The same list is used for every release.
+- **Builds.** One auto-exit build per scene and rig, all made from one commit: real A1200 on RTG, real A1200 on AGA,
+  and WinUAE's cycle-exact 68030 (35 + 17 builds). A manifest records the commit and build number.
+- **Runs.** One runner per rig, under the shared WinUAE lock or over the network on the A1200, each writing a result
+  file. A parser turns the result files into one CSV row per run.
+- **Play windows.** The figures that matter are taken over the scene's play only, from its start frame on (a
+  per-frame log): work per frame, its 50th, 95th and 99th percentile, the worst frame, and late frames. Start-up
+  and loading are left out, so a slow disc load does not hide a faster frame.
+- **The gate.** A script compares a new set against the last release's CSV, row by row, and gives pass, warn or fail
+  per row, plus an HTML report.
+
+**Why.** Each release then has a reference that the next change, or the next feature, is judged against. A new
+feature that wakes the OS during play (AHI sound) is gated on "no new late frames against the last release".
+
+**Evidence (2.6 to 2.7, 52 runs, all pass).** The RTG sprite drawing was rewritten in 2.7. Work per frame on the
+A1200 (RTG), over the play window:
+
+| Scene | 2.6 | 2.7 |
+|---|---|---|
+| Blazing Lazers | 29.2% | 23.7% |
+| Art of Fighting (CD) | 35.8% | 31.8% |
+| Out Run | 25.2% | 21.8% |
+| Parodius | 18.0% | 14.8% |
+
+Every RTG scene was lower. AGA and WinUAE stayed within noise, as they should (the change was RTG only). No late
+frames on any run.
+
+### WinUAE lands on one of two speeds: set the thresholds from repeats
+
+**Problem.** The same build, run three times in WinUAE's cycle-exact 68030, gave two results about 2% apart
+(the Out Run scene's work count: 7466-7468 or 7618-7619). A 2% threshold would have failed builds at random.
+
+**After.** WinUAE thresholds are +2.5% to warn and +4% to fail, and a warning is confirmed by re-running both
+builds before anyone calls it a regression (take the lowest counts).
+
+**Evidence.** Three runs each of the old and new builds landed on the same two levels with either build.
+
+### Know what the scenes leave out
+
+**Problem.** The perf builds play from an embedded game and read a plain joystick. A real user's CD32 pad read was
+measured separately at about 5% of every A1200 frame, so every HuCard figure in the set is about 5% lower than a
+player's machine.
+
+**After.** Written next to the baseline, not hidden: a known gap, kept the same in every release so the comparison
+stays fair. Re-baselining with the pad read is a separate decision.
+
+### Flakes are re-run alone before they count
+
+Batch runs on the real machine sometimes come back with no result, or a run stops early (16 frames instead of the
+scene's length). Re-run that one scene by itself before calling it anything. In the 2.7 regression all five such
+runs passed when re-run alone.
+
+**Look up.** AmiPCEngine `tools/perfbuild.py`, `perfrun.py`, `perfparse.py`, `perfgate.py`, `tools/perf_scenes.txt`,
+`perf/baseline/v2.6.csv` and `v2.7.csv`.
+
 ## What works and what doesn't
 
 A summary of this chapter and the testing lessons in other chapters, across the three projects. Each row names the section with the details.
@@ -930,7 +994,8 @@ A summary of this chapter and the testing lessons in other chapters, across the 
 | Scripted runs on the real machine over the network | Real frame times, unattended, repeated for hours | "Real hardware over the network" |
 | Debug rows on the screen and a photo from the tester | Programs that take over the machine (no OS, no files) | "Debug rows on the screen" |
 | Totals in a result file, probe counters, a state dump at exit | Sweeps without a camera; finding why, not just that, something is slow | "Add the windows up", "When the rows say slow" |
-| A blind A/B for the tester, with neutral names | Feel, judder and sound, where 4 ms or a filter is near the limit of perception | Chapter 05, "Ask the tester the right question" |
+| An A/B for the tester with one question, named the way the tester prefers (neutral or descriptive names) | Feel, judder and sound, where 4 ms or a filter is near the limit of perception | Chapter 05, "Ask the tester the right question"; chapter 13 |
+| A measured baseline per release and a gate against it | Seeing what a release changed, and judging the next feature against it | "A speed baseline per release" |
 
 ### What doesn't
 
