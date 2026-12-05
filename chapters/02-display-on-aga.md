@@ -750,3 +750,71 @@ COLOR00 also fills the border, the trap of [the Arnold lesson above](#black-pens
 **Evidence.** Criterion's band now spans exactly the title's columns on AGA and RTG, and PapaZero R's title sits 4 dots right of a SCREEN 5 picture, both as in openMSX. A real A1200 showed the band aligned. The 15-title smoke tests (normal and turbo R builds) did not change, because none of those titles uses YJK: a regression suite says nothing about a mode it never shows.
 
 **Look up.** Commit 7a73f70; `YJKADJ` in `AmiMSX_Main_v3.1.asm`; `RtgPut` in `AmiMSX_Rtg_v4.asm`.
+
+## Drawing a whole frame at once: when, and from which table (AmiMasterGear)
+
+AmiMasterGear's AGA program draws a frame in one go: background, sprites and copper list from VRAM and the VDP registers as they are at one moment. The real console draws each line from the VDP as it is at that line. The two agree only if the game leaves the picture's data alone while the picture is on screen. Gunstar Heroes on the Game Gear does neither, and it showed two separate faults. The RTG program renders line by line and was already right, which made it the reference on the Amiga side.
+
+### Draw at the end of the visible lines, not at the frame interrupt's line
+
+**Problem.** Gunstar Heroes (Game Gear), AGA program, A1200 PiStorm and WinUAE: the intro's walking figure had extra legs made of blocks, a green X block appeared, and the heroes were garbled. RTG was correct.
+
+**Before** (AmiMasterGear 2.1): the frame step (`Emula1Frame`: background, sprites, copper list, the copy to the screen) ran on line 193, the line where the Z80's frame interrupt flag is set.
+
+**After** (commit 2b412ce, switch `AMG_AGALINE`; `AL22=1` builds without it): the frame step moves to the first line after the visible ones. On the Game Gear that is line 168 (184 in 224-line mode), because only lines 24-167 reach the LCD. On the Master System it is line 192 (224). The Z80 side stays where it was: the frame flag is still set on line 193.
+
+	AmgAgaPatch:
+		...
+		MOVE.W	#192,D0			; Master System: the picture ends at 192 (224)
+		TST.B	AmgM224On
+		BEQ.S	.h
+		MOVE.W	#224,D0
+	.h:	MOVE.L	#AmgAgaVbl,4(A0,D0.W*4)	; line 193 (225): frame flag only, no draw
+		TST.B	Regs+Consola
+		BEQ.S	.ms
+		MOVE.W	AmgGgLine,D0		; Game Gear: the LCD's last line + 1, 168 (184)
+		ADD.W	#144,D0
+	.ms:	MOVE.W	D0,AmgAgaLn
+		MOVE.L	(A0,D0.W*4),AmgAgaNext
+		MOVE.L	#AmgAgaGo,(A0,D0.W*4)	; the draw, then the line's own entry
+
+*Source: AmiMasterGear 2.2 test build, src/AmgAgaLine.asm (freeware by Juan Antonio Gómez Gálvez and z00p; used with permission).*
+
+**Why.** Gunstar blanks the display at line 168, where the Game Gear's window ends, and uploads the next frame's sprite patterns and sprite table in lines 168-192. A draw on line 193 mixes that next-frame data into this frame. The Game Gear's LCD shows only a window of the Master System's picture, so the "end of the picture" is earlier than the interrupt suggests. Three other games in the baseline write VRAM in those lines as well (Shining Force, Defenders of Oasis, GG Shinobi).
+
+**Evidence.** The fault was confirmed before any code changed. A VRAM snapshot from Mesen taken at line 24 renders like Mesen, and one taken at line 193 renders exactly the AGA glitch. After the change the 115-game AGA baseline against Mesen did not change (NTSC 102 match / 9 close / 4 away; PAL 102 / 8 / 5). On a 68030/50 in WinUAE, Sonic and Micro Machines stayed inside the previous build's speed ranges. On the A1200 the tester saw the intro, HUD and player drawn right up to the first boss.
+
+**Look up.** Switch `AMG_AGALINE`, commit 2b412ce; `docs/plan-2.2.md`.
+
+### A sprite table switched in the middle of the picture: one sprite pass per segment
+
+**Problem.** Gunstar Heroes in play, AGA program: the player vanished for the whole boss fight, the HUD digits were garbled and the weapon-menu icons became red squares. RTG was correct.
+
+**Before** (AmiMasterGear 2.1): one sprite pass a frame, from the sprite table at the address in register 5 at the time of the draw.
+
+**After** (commit 2b412ce, switch `AMG_AGALINE`): a register 5 write with a new value inside the picture starts a segment from the next line. The sprite pass runs once per segment, from that segment's table, and draws only into that segment's lines. With one segment, the old pass runs unchanged.
+
+	AmgAgaR5:
+		MOVE.B	VDPRegs+5,D1
+		CMP.B	AmgAgaCur5,D1
+		BNE.S	.chg			; same value: nothing to log
+		...
+	.chg:	MOVE.B	D1,AmgAgaCur5
+		...
+		MOVE.W	CurLine(A3),D1
+		CMP.W	AmgAgaLn,D1
+		BCC.S	.next			; after the draw: the next frame's first value
+		ADDQ.W	#1,D1			; a new segment from the next line
+		...
+
+*Source: AmiMasterGear 2.2 test build, src/AmgAgaLine.asm (freeware by Juan Antonio Gómez Gálvez and z00p; used with permission).*
+
+**Why.** Gunstar keeps two sprite tables. The status bar and menu icons use the table at $1F00 at the top of the screen; the player and enemies use the one at $3F00 from about line 100 down, and the split moves with the scene. A frame drawn from one table loses half the sprites. Before adding a log, check which registers games actually change in the picture. In the baseline, register 5 changed mid-picture only in Gunstar (plus one frame of another game with the display off). Register 6 (pattern base) changed in one frame of two games, and register 1's size bits only with the display off. So only register 5 got the log. It costs one compare per register 5 write.
+
+**Evidence.** Per-line rendering of the same frames matches Mesen; single-table rendering matches the old glitch. After the change, the player, HUD and weapon icons are right on the A1200, Gunstar play runs at 118-122% on a 68030/50, and the 115-game baseline did not change. Not modelled: the 8-sprites-a-line limit. Gunstar puts up to 14 on a line, so where the console drops some, AmiMasterGear still draws them all.
+
+**Look up.** `AmgAgaR5`, `AmgAgaSegs` in `src/AmgAgaLine.asm`; commit 2b412ce.
+
+### Two renderers check each other
+
+When one program has an RTG renderer that works line by line and an AGA renderer that works a frame at once, each is a reference for the other, with no PC emulator needed. In Back to the Future III (Master System), the RTG program splits the horse's back legs where the white track meets the sand. The AGA program draws them whole, which points to RTG's handling of a mid-picture scroll change. The title screen goes the other way: garbled beside BACK on AGA, right on RTG. Both are still open. The lesson so far: when a fault shows on only one display, photograph the same moment on the other before opening a reference emulator. It tells you which renderer to read, and it costs the tester one restart.

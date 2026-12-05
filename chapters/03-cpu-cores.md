@@ -885,6 +885,20 @@ The same trick keeps a mapper off every other game's hot path. Street Fighter II
 
 **Look up.** Commit 303e071; `tools/testrom_vdcread.py`; notes `docs/agent_notes/night.md`.
 
+### The Master System's VDP has one too, and a write can depend on it (AmiMasterGear)
+
+**Problem.** Wolfchild (Game Gear), AmiMasterGear 2.1, both displays: the title logo came out as red and white blobs.
+
+**Before** (AmiMasterGear 2.1): no buffer. A control-port set-up with code 0 ("read VRAM") only stored the address.
+
+**After** (commit 801c2b6, switch `AMG_RDAHEAD`; `SF22=1` builds without it): a code 0 set-up fills the buffer from the address and steps the address. A data read returns the buffer, then reads ahead. A data write (VRAM or CRAM) also fills the buffer, and a data read clears the control port's first-byte flag. The buffer byte is kept in the block that save states already write, so older states load it as 0.
+
+**Why.** Wolfchild sets up its logo writes with code 0 at odd addresses and then writes data. On the console, the read-ahead has already stepped the address, so the writes land on the next whole name-table entry. Without the buffer, every entry was written one byte early. The lesson for any VDP with a read-ahead: it changes where writes land as well as what reads return, because the set-up moves the address.
+
+**Evidence.** The Wolfchild logo is right on WinUAE and on the A1200 (tester's photo, RTG). The 115-game baseline against Mesen did not change. The cost is one extra byte store per VRAM write. Not modelled: a read in CRAM mode.
+
+**Look up.** Commit 801c2b6; `src/AmgRdAhead.asm`; Charles MacDonald's VDP notes and Mesen's `SmsVdp` describe the same rule.
+
 ### Read-modify-write instructions must reach the I/O handlers too
 
 **Problem.** Parasol Stars' title tiles were all the same junk pattern (38.97% at frame 600). The game draws them by read-modify-write on the VDC data port: it sets or clears one bit plane at a time with TSB and TRB on the port.
