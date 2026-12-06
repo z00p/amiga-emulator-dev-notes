@@ -419,6 +419,46 @@ If a write falls inside the picture, the renderer undoes the logged writes (last
 
 **Look up.** Commit a44eae7; STATUS, "RTG speed sweep on the A1200".
 
+## Let the player choose the RTG mode
+
+### An automatic mode is a guess about someone else's display chain
+
+**Problem.** Users asked on GitHub, first for AmiPCEngine and later for Arnold, to pick the RTG screen mode themselves. Each emulator searched for a mode on its own: the smallest that held the picture, or 960x540 for scanlines (above). The search can't know the rest of the chain: the board, the monitor or scaler after it, and the refresh rate the user prefers.
+
+**Before.** Automatic mode only, plus test switches such as Arnold's `SCANMODE=<w>x<h>`.
+
+**After** (rtgfw `asm/rtgmode.s` and its C form `src/rtg_mode.c`, first in AmiPCEngine 2.1, then AmiMSX, Arnold 2.2, AmiGameBoy 2.7 and AmiMasterGear 2.1): the emulator keeps one ModeID in its prefs, where 0 means automatic. The user sets it with an `RTGMODE=AUTO | <w>x<h> | <ModeID>` ToolType or Shell word, or with the screen mode requester from the menu. The requester lists only the modes the emulator can use. The menu shows the choice as "RTG 960x540" or "Automatic", and Save Prefs keeps it.
+
+	RmResolve:				; D0 = the word's kind, D3 = the prefs' ModeID
+		CMP.L	#RM_AUTO,D0
+		BNE.S	.r1
+		MOVEQ	#0,D0			; AUTO: automatic, from the word
+		MOVEQ	#1,D1
+		RTS
+	.r1:	...				; a size: the first usable mode of that size
+	.r3:	BSR	RmOK			; usable here? (a P96 mode, a format we write,
+		TST.L	D1			;  inside our size limits)
+		BNE.S	.pr
+		MOVEQ	#1,D1			; from the word
+		RTS
+	.pr:	MOVE.L	D3,D0			; else the prefs' mode, if it is still usable
+		BSR	RmOK
+		...
+	.au:	MOVEQ	#0,D0			; else automatic
+
+*Source: rtgfw `asm/rtgmode.s` (MIT).*
+
+**Why.** Three rules keep the choice safe:
+- A Shell word beats the prefs, and the prefs beat automatic.
+- A saved mode that no longer exists or no longer suits (another monitor, another board, a different card image) is passed over rather than trusted.
+- If the chosen mode fails to open, the emulator opens the automatic one instead, so a bad choice can never leave the player with no picture.
+
+The requester shows only modes that pass the same test as a saved one (`RmOK`), so the player can't pick a mode the emulator can't draw. The requester's tags and hook are written into a data section at run time, never into code: Emu68's JIT would have to translate a code page that is written to again. The default stays automatic, so a new user gets the tested picture.
+
+**Evidence.** On a PiStorm A1200, Arnold's requester listed the VideoCore's modes, 960x540 in 16 bits was picked, and a game played in it. After Save Prefs and a restart, the menu still read "Mode: RTG 960x540". AmiPCEngine's and Arnold's GitHub requests were answered and closed when the releases shipped. One module serves all five emulators, which kept the menu wording and ToolType the same everywhere.
+
+**Look up.** rtgfw `asm/rtgmode.s`, `asm/rtgmode_data.s`, `src/rtg_mode.c`; Arnold `rtgmode_pick` in `amiga_menu.c`; AmiGameBoy switch `GBC_RTGMODE`.
+
 ## Pitfalls from this chapter
 
 See the RTG items in [chapter 09](09-pitfalls.md#rtg-output).
