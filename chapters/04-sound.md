@@ -717,11 +717,11 @@ gave up (150 s). With the stray Toccata files moved out, `uae.audio` played.
 
 **Look up.** AmiPCEngine `build/ahitest` (make_kit.py, run_test.py, RESULTS.md); WinUAE config `AmiPCE-rtgahi.uae`.
 
-### Check stereo through the path your emulator will use
+### Judge stereo on the real machine, not in WinUAE
 
 **Problem.** One test file (a tone on both sides, then one only on the first channel, then one only on the second)
-was played through AHI's `AUDIO:` handler on three drivers and recorded from the PC. Pitch and timing were right on
-all three. Stereo was wrong on all three, and wrong in a different way on each.
+was played through AHI's `AUDIO:` handler on three drivers in WinUAE and recorded from the PC. Pitch and timing were
+right on all three. Stereo was wrong on all three, and wrong in a different way on each.
 
 | Driver | Mode | First channel came out | Second channel came out |
 |---|---|---|---|
@@ -729,16 +729,19 @@ all three. Stereo was wrong on all three, and wrong in a different way on each.
 | `paula.audio` | Paula 8 bit stereo | right | lost |
 | `toccata.audio` | Toccata 16 bit stereo | left | lost |
 
-**What we did.** Nothing was reported as a bug. Three unrelated drivers each getting it wrong in a different way
-points away from the drivers, at the common path: the handler's stereo handling, or how the raw test file suits it.
-The emulator will not use that path (it hands AHI its own stereo sound), so its own left/right check comes first,
-in WinUAE and then on the real machine.
+**What we did.** Nothing was reported as a bug. Three drivers each getting it wrong in a different way pointed at
+the common path, the handler or the test file, so the same handler file and the same test file were played on the real
+A1200 over HDMI and recorded from the HDMI switch's analogue output into the PC's line-in. There the stereo was perfect.
+So the fault is on the WinUAE side (its emulated drivers, its sound output or the PC recording), and the handler and
+the file are cleared.
 
-**Why.** A test that goes through a different path from the product tests that path. "The driver swaps left and
-right" would have been the easy conclusion from the first driver alone.
+**Why.** The common-path guess was reasonable and wrong: only the real machine could tell. WinUAE stays useful for
+whether the sound path survives (hangs, timing), but left/right and tone are judged on the real machine.
 
-**Evidence.** Tone pitches 440.0, 660.0 and 880.0 Hz on `uae.audio` (exact; the Toccata about 0.5% flat), 3.01 s per
-play, level steady over two plays. Recorded by WASAPI loopback at 48 kHz.
+**Evidence.** WinUAE: tone pitches 440.0, 660.0 and 880.0 Hz on `uae.audio` (exact; the Toccata about 0.5% flat),
+3.01 s per play, recorded by WASAPI loopback at 48 kHz. Real A1200 (AHI 6.7, HDMI driver at 48 kHz, handler run
+from RAM: so nothing was installed): 440 Hz both sides at -15.5 dBFS each, 660 Hz left only (the right side -78 dB),
+880 Hz right only (the left side -82 dB), pitch exact, 3.00 s per play; peak -12.4 dBFS, noise floor about -84 dBFS.
 
 **Look up.** AmiPCEngine `build/ahitest/RESULTS.md`.
 

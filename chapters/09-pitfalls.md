@@ -154,7 +154,7 @@ One line per pitfall, with the lesson that explains it. Read the lesson before a
 - One rough synth or drum sound in an otherwise clean tune: suspect a chip mode switch (rhythm mode, white/periodic noise) before tables, mix or volume. Log the mode bits in the reference and follow what happens at each change. ([Drums made by switching a chip mode](04-sound.md#drums-made-by-switching-a-chip-mode-amimsx-amimastergear))
 - Paula stops a channel only after the current word, and its last byte plays at the period written then: set a fast period before clearing the DMA bit, wait longer than the old period, write the new period just before the restart. WinUAE stops at once and hides this. ([A noise sample swap that Paula did not take in time](04-sound.md#a-noise-sample-swap-that-paula-did-not-take-in-time))
 - In WinUAE, AHI's Toccata driver needs toccata.library v12 (Aminet util/libs/toclib12.lha); and keep only drivers whose hardware is there, because AUDIO: opens every driver while listing modes. ([An emulated sound card needs its own library](04-sound.md#an-emulated-sound-card-needs-its-own-library-and-a-stray-driver-blocks-every-program))
-- Test stereo through the path the emulator will use; a stereo test through AHI's AUDIO: handler went wrong differently on three drivers. ([Check stereo through the path your emulator will use](04-sound.md#check-stereo-through-the-path-your-emulator-will-use))
+- Judge AHI stereo on the real machine: in WinUAE one test file came out wrong differently on three drivers, and the same file and handler were perfect on the A1200 over HDMI. ([Judge stereo on the real machine, not in WinUAE](04-sound.md#judge-stereo-on-the-real-machine-not-in-winuae))
 
 ## RTG output
 
