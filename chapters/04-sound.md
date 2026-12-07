@@ -755,3 +755,161 @@ Windows removed that device, and a loopback recorder has nothing to listen to.
 
 **After.** The runner now probes for a default playback device before it takes the WinUAE lock, and waits (up to
 four hours) until one is there. A speaker output that is always present avoids the wait.
+
+## Streaming through AHI while the emulator holds the machine (AHI framework)
+
+The assembler emulators take the machine over while a game plays. They own the vectors, `INTENA` and `DMACON`,
+and the OS is frozen. AHI needs the OS: its driver runs as a task and calls back through a hook. The AHI framework
+is a shared module (MIT) that lets the emulators stream one stereo sound through AHI anyway. It thaws a small part
+of the OS once a frame and keeps everything else frozen. The lessons below come from its first spike (`ahithaw`:
+10-minute tone streams with an RTG screen open, two variants, on the PiStorm A1200's HDMI driver and in WinUAE) and
+from module v1 with its Shell test program `satest`.
+
+### Thaw only what the driver needs, and yield on the task's own stack
+
+**Problem.** An emulator that freezes the OS gets no AHI hook calls, so nothing plays. Thawing the whole OS gives the
+emulator's frame pacing away.
+
+**After.** Two variants, picked by the core:
+- **T-pre**, for cores with a real stack in A7 (AmiPCEngine, AmiGameBoy). The play `INTENA` mask gets `INTEN`,
+  `EXTER` and `SOFTINT` added (`$E024`), so the driver's interrupt and its task can run, and may preempt the core.
+- **T-yield**, for the Z80 cores, which use A7 as a table pointer (AmiMasterGear, AmiMSX). A task switch saves the
+  context on the user stack, which would write into the table. So play runs under `Forbid`, and once a frame the
+  frame-end wait moves to the task's own stack, calls `Permit`, runs the wait, then `Forbid` again (`$E034`, because
+  these cores also use the copper interrupt).
+- In both, `PORTS` stays off and level 3 stays the emulator's.
+
+```
+StYield:                         ; the frame-end wait, under Forbid, on any stack
+    MOVE.L  SP,StSaveSP
+    MOVE.L  StTaskSP,SP          ; the task's own stack, noted by StYieldInit
+    ...                          ; StPoll: the module's once-a-frame AHI work
+    JSR     StLVOPermit(A6)      ; the driver's task runs in the wait
+    ...
+    JSR     (A0)                 ; the emulator's own frame wait
+    JSR     StLVOForbid(A6)
+    ...
+    MOVE.L  StSaveSP,SP
+    RTS
+```
+*Source: AHI framework module v1, asm/sndthaw.s (MIT)*
+
+**Why.** The driver only needs its interrupt, a software interrupt and its task. The emulator's frame clock still
+comes from the beam or the CIA-B timer read by hand. In T-yield the OS sees a normal task stack whenever it can switch.
+
+**Evidence.** A1200, PiStorm, HDMI driver at 48 kHz, 2 × 10 min per variant with an RTG screen open and 30% load: 0 late
+frames and 0 overruns; the only underrun was the first block. Hooks came at the frame rate (58.99 a second). The
+longest gap between hooks was 48 ms (T-pre) and 34 ms (T-yield), inside the driver's buffer. The driver's own
+diagnostics: no faults, no resyncs, worst interrupt-to-worker delay 5.1 ms under T-yield. No key reached Workbench.
+
+**Look up.** AHI framework `SPIKE.md`, `asm/sndthaw.s`.
+
+### While thawed, call nothing that waits
+
+**Problem.** Three hangs, one cause:
+- An early T-yield build called `AHI_SetSound` and timer.device from the scratch stack. It got no hooks, no task
+  switches, and once hung at exit.
+- The watchdog's restart called `AHI_ControlAudioA` (`AHIC_Play` off, then on). On the A1200 it never returned and
+  the machine had to be reset by hand. WinUAE stopped in the same place.
+- The test program froze on its first WinUAE runs with a grey screen. The Shell window was still drawing when play
+  switched blitter DMA off, so the console task sat in `WaitBlit` for ever.
+
+**After.** Rules for the module:
+- In play, the only AHI call is `AHI_SetSound` (with `AHISF_IMM`). Play is switched on once before the takeover and off
+  after it. A restart is `AHI_NOSOUND`, then the slot again.
+- In T-yield, OS calls happen only in the yield, on the task's stack.
+- No timer.device waits. While thawed its requests never complete (`PORTS` is off and level 3 is the emulator's):
+  both the MICROHZ and VBLANK counts stayed at 0 on both machines.
+- Nothing may be blitting when play starts. Wait a second (`Delay(50)`) after the last Shell output before the
+  takeover. AHI play is for RTG programs only, where nothing draws through the blitter during play.
+
+**Why.** Each of these calls waits for something the frozen machine no longer delivers: a driver stop that waits
+for its task in the right state, a timer interrupt, a blitter that is off.
+
+**Evidence.** After the changes, every WinUAE and A1200 run ended by itself (rc 0, or rc 5 for a deliberate fallback).
+
+**Look up.** AHI framework `results/module/RESULTS.md`, `asm/sndahi.s`.
+
+### A start watchdog must count only the live stream's hooks
+
+**Problem.** In WinUAE with the emulated Toccata card, about 1 start in 6 under T-yield never streamed: no hook at
+all, ever. Once a stream started, it never stopped. The likely cause is a lost first wake-up of the Toccata driver;
+the A1200 never showed it. So the module got a watchdog: no hook within 10 frames, stop the sound and start it again;
+after two failed restarts, fall back to Paula. On the A1200 the first test of three lost starts went silent with
+no fallback.
+
+**Before.** Any hook after the restart counted as proof the stream was running.
+
+**After** (commit 87c2349):
+```
+SaHook:                          ; AHI's SoundFunc
+    ADDQ.L  #1,SaHooks
+    TST.B   SaRun                ; cleared by the hush (AHI_NOSOUND)
+    BEQ.S   .x
+    ADDQ.L  #1,SaLive            ; only these count for the watchdog
+    ...
+```
+*Source: AHI framework module v1, asm/sndahi.s (MIT)*
+
+The restart also waits 8 frames after the hush, and a stream that ran and then goes 10 frames without a live hook is
+restarted the same way.
+
+**Why.** `AHI_SetSound(AHI_NOSOUND)` makes the driver call the hook too. The HDMI driver does it at its next mix
+buffer, up to 4,032 samples (84 ms, about 5 frames) later. The restart came one frame after the hush, so the hush's
+late hook landed after it, and the watchdog marked a stream that never started as playing. WinUAE's Toccata answers
+within the frame, which is why only the real machine showed it.
+
+**Evidence.** A1200, three lost starts: before, 1 restart, then "streaming" with 1 hook in 1,770 frames and no sound.
+After, 2 restarts, then Paula from frame 49 with 0 Paula underruns, in both variants. One lost start: 1 restart, then
+1,750 hooks in 1,770 frames.
+
+**Look up.** AHI framework `results/module/RESULTS.md` (`a12-sa-lose3*`).
+
+### A glitch on a 10 ms grid is the PC's recording, not the Amiga
+
+**Problem.** Four 10-minute recordings of the A1200's HDMI sound had 4 short glitches between them: a phase jump on
+both channels at once. The emulator's per-second records at those moments were clean.
+
+**What we did.** Checked where each glitch starts. Every one started exactly on a multiple of 480 samples, the PC
+capture's 10 ms packet, and lasted exactly one packet. The phase jump (±43.6 samples) is 480 modulo the tone's
+109.1-sample period: one packet lost or repeated. The Amiga side has no 10 ms grid (the spike's blocks are about 810
+samples, the driver's ring 16 ms). The glitches came while WinUAE was running on the same PC, one on the second a
+WinUAE run ended and the next began.
+
+**Why.** Four hits on that grid by chance is 1 in 480⁴. A glitch with the recorder's own period is the recorder's.
+
+**After.** Record listening material with nothing heavy running on the PC, and check any glitch against the capture
+grid before blaming the emulator.
+
+**Look up.** AHI framework `tools/capture_grid.py`, `results/a1200/capture-grid.txt`.
+
+### One line-in for both outputs: a Y lead, measured first
+
+**Problem.** A before/after listening pack needs the A1200's Paula output (its own audio lead) and its HDMI sound (the
+HDMI switch's analogue out). The PC has one line-in, so every pack needed a lead swap between batches.
+
+**What we did.** Both leads went into the line-in through a plain two-into-one lead, and both paths were measured
+against the single-lead recording before any pack was made. The first try showed the Paula side silent: the Amiga's
+audio lead was unplugged at the Amiga end, and with that leg open the HDMI side also read worse. With both legs
+connected:
+
+| | Single lead | Y lead, both connected |
+|---|---|---|
+| HDMI sine level | -12.6 dBFS | -22.4 dBFS |
+| HDMI crosstalk, left to right / right to left | -69 / -74 dB | -68 / -68 dB |
+| HDMI harmonic distortion | -76 to -80 dB | -76 to -85 dB |
+| Paula level | | -24 dBFS |
+| Paula crosstalk | | -82 dB |
+| Noise floor | -85 dBFS | -82 dBFS |
+| 50 Hz hum | -94 dBFS | -90 dBFS |
+
+**Why.** A plain Y wires the two outputs into each other, so each loads the other: here about 10 dB less level, and
+nothing worse. The packs are scaled to the same loudness, so the level drop does not matter. A Y lead is worth
+measuring, not assuming: a leg left open, or outputs that do not cope with the load, would show up in these numbers.
+
+**Evidence.** The Paula test tone measured -20 dB harmonic distortion, which looked alarming, but the test program
+plays a triangle wave on purpose. A triangle's 3rd, 5th and 7th harmonics sit at -19, -28 and -34 dB; the recording
+had -21, -30 and -38, a little lower after the A1200's output filter. Know the shape of your test signal before
+reading its distortion figure.
+
+**Look up.** AmiPCEngine `tools/sndrig/sndba.py` (`--lead both`).
